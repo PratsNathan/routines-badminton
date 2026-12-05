@@ -97,6 +97,8 @@ input, select {
 }
 .field input { font-size: 1.15rem; }
 
+.starter-choice { display: flex; gap: 0.4rem; }
+.starter-choice .btn { min-width: 3rem; font-weight: 700; }
 .step-hint { margin: 0.4rem 0 0; font-weight: 600; }
 .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.4rem; }
 .shot-btn {

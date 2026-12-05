@@ -42,17 +42,22 @@ export function landingFor(shot: Shot, from: Point, targetCamp: Camp, format: Fo
 export const singleBase = (camp: Camp): Point => ({ x: 0, y: campSign(camp) * 3.4 });
 
 /**
- * Positions de départ (avant le premier coup). Le premier coup est joué par A (camp du bas).
- * S'il s'agit d'un service, A sert depuis son demi-terrain droit et le receveur est en diagonale.
+ * Positions de départ (avant le premier coup), qui est joué par `starter`.
+ * S'il s'agit d'un service, le serveur sert depuis son demi-terrain droit, le receveur est en diagonale
+ * et les partenaires se tiennent derrière.
  */
 export function initialPositions(
   players: Record<Camp, PlayerId[]>,
   firstIsService: boolean,
+  starter: PlayerId = 'A',
 ): Record<string, Point> {
   const pos: Record<string, Point> = {};
   (['bas', 'haut'] as Camp[]).forEach((camp) => {
     const s = campSign(camp);
-    const ps = players[camp];
+    // Le serveur (ou, en face, le premier joueur du camp) se place en premier.
+    const ps = players[camp].includes(starter)
+      ? [starter, ...players[camp].filter((p) => p !== starter)]
+      : players[camp];
     if (firstIsService) {
       // Bas : demi-terrain droit = x positif. Haut (regarde vers le bas) : sa droite = x négatif.
       pos[ps[0]] = { x: camp === 'bas' ? 1.0 : -1.0, y: s * 2.6 };

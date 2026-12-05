@@ -49,6 +49,13 @@ export interface Rally {
 
 const flightOf = (shot: Shot, factor: number) => SHOTS[shot.type].flight * factor;
 
+/** Joueur qui joue le premier coup : celui choisi par le coach s'il existe dans le format, sinon A. */
+export function startingPlayer(routine: Routine): PlayerId {
+  const players = playersOf(routine.format);
+  const all = [...players.bas, ...players.haut];
+  return routine.starter && all.includes(routine.starter) ? routine.starter : 'A';
+}
+
 /** Nombre de répétitions du cycle : 1 à 3, sans dépasser 60 s (SPEC §7.5). */
 export function computeReps(openingDur: number, cycleDur: number): number {
   if (cycleDur <= 0) return 0;
@@ -70,14 +77,15 @@ export function buildRally(routine: Routine, repsOverride?: number): Rally {
   }
 
   const firstIsService = seq.length > 0 && isService(seq[0].shot.type);
-  const pos = initialPositions(players, firstIsService);
+  const starter = startingPlayer(routine);
+  const pos = initialPositions(players, firstIsService, starter);
   const initial = Object.fromEntries(Object.entries(pos).map(([k, v]) => [k, { ...v }]));
   const moves: Record<string, Segment[]> = {};
   Object.keys(pos).forEach((p) => (moves[p] = []));
 
   const shots: ResolvedShot[] = [];
   let t = LEAD_IN;
-  let hitter: PlayerId = chooseHitter(players.bas, pos, pos[players.bas[0]], seq[0]?.shot.hitterOverride);
+  let hitter: PlayerId = starter;
   let prevLanding: Point | null = null;
 
   seq.forEach((item, i) => {

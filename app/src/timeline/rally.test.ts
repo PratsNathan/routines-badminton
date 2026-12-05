@@ -63,6 +63,29 @@ describe('formats à 2 joueurs', () => {
   });
 });
 
+describe('joueur qui commence', () => {
+  it('B peut servir depuis le camp du haut, en diagonale', () => {
+    const r = { ...exampleR1(), starter: 'B' as const };
+    const rally = buildRally(r);
+    const [service, next] = rally.shots;
+    expect(service.hitter).toBe('B');
+    expect(service.from.y).toBeGreaterThan(0);
+    expect(service.to.y).toBeLessThan(-5);
+    expect(Math.sign(service.to.x)).toBe(-Math.sign(service.from.x));
+    expect(next.hitter).toBe('A');
+  });
+
+  it('en 2c1, C peut servir', () => {
+    const r = { ...newRoutine('2c1'), starter: 'C' as const, opening: [makeShot('service_court')], cycle: [makeShot('lob')] };
+    expect(buildRally(r, 1).shots[0].hitter).toBe('C');
+  });
+
+  it('un joueur absent du format retombe sur A', () => {
+    const r = { ...exampleR1(), starter: 'D' as const };
+    expect(buildRally(r).shots[0].hitter).toBe('A');
+  });
+});
+
 describe('répétitions', () => {
   it('1 à 3 répétitions selon la longueur du cycle', () => {
     expect(computeReps(2, 9)).toBe(3);

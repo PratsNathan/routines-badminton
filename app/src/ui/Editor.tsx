@@ -6,7 +6,7 @@ import type { PlayerId, PlayerStyle, Point, Routine, Shot, ShotType, Speed } fro
 import { canExport, downloadBlob, exportMp4, fileNameFor } from '../export/exportMp4';
 import { saveRoutine } from '../storage/db';
 import { T } from '../strings';
-import { buildRally } from '../timeline/rally';
+import { buildRally, startingPlayer } from '../timeline/rally';
 import { Preview } from './Preview';
 
 type Section = 'opening' | 'cycle';
@@ -138,7 +138,7 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
                     {T.cross}
                   </label>
                 )}
-                {campPlayers.length === 2 && (
+                {campPlayers.length === 2 && pass?.index !== 0 && (
                   <select
                     value={s.hitterOverride ?? ''}
                     onClick={(e) => e.stopPropagation()}
@@ -198,6 +198,20 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
           <input value={routine.title} onChange={(e) => update((r) => ({ ...r, title: e.target.value }))} />
         </label>
         <div className="muted small">{T.formatLabel[routine.format]}</div>
+        <div className="field">
+          <span>{T.starter}</span>
+          <div className="starter-choice">
+            {[...players.bas, ...players.haut].map((p) => (
+              <button
+                key={p}
+                className={`btn ${startingPlayer(routine) === p ? 'primary' : ''}`}
+                onClick={() => update((r) => ({ ...r, starter: p }))}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <p className="step-hint">{T.addTo(section === 'opening' ? T.opening : T.cycle)}</p>
         <div className="palette">

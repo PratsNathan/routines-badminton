@@ -46,6 +46,8 @@ export interface Routine {
   id: string;
   title: string;
   format: Format;
+  /** Joueur qui joue le premier coup (le serveur). Absent = A (routines créées avant ce réglage). */
+  starter?: PlayerId;
   /** Joué une seule fois (ex. le service). */
   opening: Shot[];
   /** Répété. */

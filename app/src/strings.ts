@@ -24,6 +24,7 @@ export const T = {
   library: '← Mes routines',
 
   titleLabel: 'Titre de la routine',
+  starter: 'Qui commence (sert) ?',
   opening: 'Début',
   openingHint: 'joué une fois',
   cycle: 'Cycle',
