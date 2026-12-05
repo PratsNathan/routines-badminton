@@ -9,7 +9,7 @@ Spécification : [../SPEC.md](../SPEC.md).
 npm install
 npm run dev      # http://localhost:5173
 npm test         # tests des règles métier (routine de référence R-1, double, répétitions)
-npm run build    # build statique dans dist/ (hébergeable n'importe où : Netlify, GitHub Pages…)
+npm run build    # build statique dans dist/ (publié automatiquement sur GitHub Pages)
 ```
 
 L'export vidéo utilise WebCodecs : Chrome ou Edge à jour.
