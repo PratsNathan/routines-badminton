@@ -63,5 +63,18 @@ export const T = {
     repetition: (r: number, n: number) => `Répétition ${r}/${n}`,
     highNote: 'pointillés = volant haut',
     service: 'Service',
+    choicePrefix: 'Au choix : ',
+    choiceOr: '  OU  ',
   },
+
+  // Coups à choix (SPEC §5.7)
+  addChoice: '+ Choix',
+  addChoiceTitle: 'Ajouter une variante : le joueur pourra faire autre chose à la place de ce coup',
+  choiceOr: 'OU',
+  choiceHint: 'à la place, puis la suite reprend',
+  removeChoice: 'Supprimer ce choix',
+  choiceEmpty: 'Cliquez sur les coups de la palette pour remplir cette variante.',
+  choiceEven: (n: number) =>
+    `⚠ ${n} coups (nombre pair) : la suite reprendrait avec l’autre joueur. Ajoutez ou retirez un coup.`,
+  addToChoice: (label: string) => `Cliquez sur les coups pour les ajouter à la variante de « ${label} » :`,
 };

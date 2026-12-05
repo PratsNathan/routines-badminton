@@ -35,8 +35,11 @@ Le coach publie la vidéo sur YouTube et partage le lien à ses élèves (groupe
 - Export **MP4 1080 × 1920, 30 fps, H.264**, sans piste audio.
 - Bibliothèque de routines : créer, modifier, dupliquer, supprimer, plus export/import d'un fichier de sauvegarde.
 
+### Ajouté après les retours du coach (V1.1)
+- **Choix du joueur qui commence** (A, B, C ou D) : il sert et ouvre la routine.
+- **Routines avec choix** (« amorti OU dégagé »), voir §5.7.
+
 ### Hors V1 (prévu, à anticiper dans le modèle)
-- **Routines avec choix** (« amorti OU dégagé »), voir §5.7. Le modèle de données les prévoit dès la v1.
 - **Rendu 3D**. L'architecture sépare le modèle et la timeline du rendu (§9).
 - Création depuis le téléphone (l'app web est déjà responsive et installable, mais l'éditeur est pensé pour la souris).
 - Nuances de couleur selon l'intention du coup (agressif / neutre / défensif).
@@ -58,7 +61,7 @@ Le coach publie la vidéo sur YouTube et partage le lien à ses élèves (groupe
 
 ### 4.2 Camps et joueurs
 - **Camp du bas** et **camp du haut**. Le format s'écrit « camp du bas c camp du haut » (2c1 = 2 joueurs en bas, 1 en haut).
-- Joueurs nommés par lettre : camp du bas **A** (et **C**), camp du haut **B** (et **D**). Le premier coup est joué par le camp du bas.
+- Joueurs nommés par lettre : camp du bas **A** (et **C**), camp du haut **B** (et **D**). Le premier coup est joué par le joueur choisi par le coach (« Qui commence ? », A par défaut).
 - Une couleur par camp.
 
 ### 4.3 Coups
@@ -91,10 +94,10 @@ interface Shot {
   cross: boolean;                         // false = parallèle (défaut), true = croisé
   hitterOverride?: PlayerId;              // force le frappeur (camps à 2 joueurs)
   landingOverride?: { x: number; y: number }; // ajustement manuel du point de chute (m)
-  alternatives?: Branch[];                // V2 : routines avec choix (non exposé en V1)
+  alternatives?: Branch[];                // routines avec choix (§5.7), cycle uniquement, 2 au plus
 }
 
-interface Branch {                        // V2
+interface Branch {
   shots: Shot[];                          // ex. [dégagé, redégagé], puis on revient sur la suite principale
 }
 
@@ -142,9 +145,12 @@ Par défaut, c'est le joueur **le plus proche du point de chute** au moment où 
 - Pas de pause entre deux répétitions : l'échange est continu, seul le compteur « Répétition k/N » change *(écart assumé : une pause figerait le volant en plein vol)*.
 - Les trajectoires sont légèrement courbées vers la droite du sens de vol, pour qu'un aller et un retour dans le même couloir ne se superposent pas.
 
-### 5.7 Routines avec choix (V2, à anticiper)
-- Dans l'éditeur, on peut ajouter une **alternative** à un coup, avec sa propre suite. Exemple : au lieu de l'amorti, un dégagé, puis l'adversaire redégage, puis on revient à l'amorti.
-- Dans la vidéo, **chaque répétition joue un chemin différent**, avec un texte « Au choix : amorti OU dégagé ».
+### 5.7 Routines avec choix (décisions C1–C4)
+- **C1 — Règle unique :** une variante **remplace** le coup choisi, puis le cycle reprend au coup suivant. Exemple R-2 : « Amorti **OU** [Dégagé → Dégagé → Amorti] », puis contre-amorti dans les deux cas.
+- **C2 — Vidéo :** chaque répétition joue une option à tour de rôle (répétition 1 = coup principal, 2 = 1ʳᵉ variante, …). Un bandeau « Au choix : Amorti OU Dégagé » apparaît 0,8 s avant le coup et reste jusqu'à la fin de l'option, l'option jouée en couleur et soulignée.
+- **C3 — Nombre d'options :** le coup principal + 2 variantes au plus. Le nombre de répétitions monte si besoin pour montrer chaque option (3 au plus, quitte à dépasser 60 s).
+- **C4 — Où :** dans le **cycle** uniquement. Avertissement dans l'éditeur si une variante a un nombre pair de coups (la suite reprendrait avec l'autre joueur).
+- **Éditeur :** bouton « + Choix » sur chaque coup du cycle, qui ouvre une sous-liste « OU » remplie avec la palette. Les lignes d'une variante n'affichent pas de frappeur (elle est jouée à une autre répétition, rôles inversés). En vue Plan, sélectionner un coup d'une variante montre la répétition où elle est jouée.
 
 ## 6. Éditeur (parcours guidé)
 
@@ -246,10 +252,11 @@ Déroulé attendu :
 - **Cycle 1** : B dégagé → A dégagé → B amorti → A contre-amorti → B lob.
 - **Cycle 2** : A dégagé → B dégagé → **A amorti** → B contre-amorti → A lob (les rôles se sont inversés).
 
-### R-2 : Variante avec choix en 1c1 (V2)
+### R-2 : Variante avec choix en 1c1 (V1.1, testée)
 Comme R-1, mais le joueur qui doit amortir peut choisir un dégagé : l'adversaire redégage, puis il amortit.
+Saisie : sur l'amorti, « + Choix » puis [Dégagé, Dégagé, Amorti].
 
-### R-3 : Variante amorti ou smash en 1c1 (V2)
+### R-3 : Variante amorti ou smash en 1c1 (à écrire avec le coach : que se passe-t-il après le smash ?)
 Le joueur qui doit amortir peut choisir entre amorti et smash (il « baisse le volant »).
 
 ### R-4 : 2c1 attaque / défense (V1)

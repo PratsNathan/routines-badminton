@@ -6,16 +6,34 @@ import type { PlayerId, PlayerStyle, Point, Routine, Shot, ShotType, Speed } fro
 import { canExport, downloadBlob, exportMp4, fileNameFor } from '../export/exportMp4';
 import { saveRoutine } from '../storage/db';
 import { T } from '../strings';
-import { buildRally, startingPlayer } from '../timeline/rally';
+import { MAX_ALTERNATIVES, buildRally, startingPlayer } from '../timeline/rally';
 import { Preview } from './Preview';
 
 type Section = 'opening' | 'cycle';
 
+/** Liste où la palette ajoute les coups : le début, le cycle, ou une variante d'un coup du cycle. */
+interface Target {
+  sec: Section;
+  parentId?: string;
+  alt?: number;
+}
+
+const sameTarget = (a: Target, b: Target) => a.sec === b.sec && a.parentId === b.parentId && a.alt === b.alt;
+
+/** Applique `fn` à chaque coup de la routine, variantes comprises. */
+function mapAllShots(r: Routine, fn: (s: Shot) => Shot): Routine {
+  const deep = (s: Shot): Shot => {
+    const m = fn(s);
+    return m.alternatives ? { ...m, alternatives: m.alternatives.map((b) => ({ shots: b.shots.map(deep) })) } : m;
+  };
+  return { ...r, opening: r.opening.map(deep), cycle: r.cycle.map(deep) };
+}
+
 export function Editor({ initial, onClose }: { initial: Routine; onClose: () => void }) {
   const [routine, setRoutine] = useState<Routine>(initial);
-  const [section, setSection] = useState<Section>(
-    initial.opening.length === 0 && initial.cycle.length === 0 ? 'opening' : 'cycle',
-  );
+  const [target, setTarget] = useState<Target>({
+    sec: initial.opening.length === 0 && initial.cycle.length === 0 ? 'opening' : 'cycle',
+  });
   const [selected, setSelected] = useState<string | undefined>();
   const [view, setView] = useState<'play' | 'plan'>('play');
   const [exportState, setExportState] = useState<
@@ -44,22 +62,33 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
   const update = (fn: (r: Routine) => Routine) =>
     setRoutine((r) => ({ ...fn(r), updatedAt: new Date().toISOString() }));
 
-  const updateShots = (sec: Section, fn: (shots: Shot[]) => Shot[]) =>
-    update((r) => ({ ...r, [sec]: fn(r[sec]) }));
+  /** Modifie la liste désignée par `tg` (début, cycle ou variante). */
+  const updateList = (tg: Target, fn: (shots: Shot[]) => Shot[]) =>
+    update((r) => {
+      if (!tg.parentId) return { ...r, [tg.sec]: fn(r[tg.sec]) };
+      return {
+        ...r,
+        cycle: r.cycle.map((s) =>
+          s.id === tg.parentId
+            ? { ...s, alternatives: (s.alternatives ?? []).map((b, k) => (k === tg.alt ? { shots: fn(b.shots) } : b)) }
+            : s,
+        ),
+      };
+    });
 
-  const updateShot = (sec: Section, id: string, patch: Partial<Shot>) =>
-    updateShots(sec, (shots) => shots.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  const updateShot = (id: string, patch: Partial<Shot>) =>
+    update((r) => mapAllShots(r, (s) => (s.id === id ? { ...s, ...patch } : s)));
 
   const addShot = (type: ShotType) => {
     const shot = makeShot(type);
-    updateShots(section, (shots) => [...shots, shot]);
+    updateList(target, (shots) => [...shots, shot]);
     setSelected(shot.id);
     // Parcours guidé : après le service du début, on passe directement au cycle.
-    if (section === 'opening' && isService(type)) setSection('cycle');
+    if (target.sec === 'opening' && isService(type)) setTarget({ sec: 'cycle' });
   };
 
-  const move = (sec: Section, index: number, delta: number) =>
-    updateShots(sec, (shots) => {
+  const move = (tg: Target, index: number, delta: number) =>
+    updateList(tg, (shots) => {
       const j = index + delta;
       if (j < 0 || j >= shots.length) return shots;
       const copy = [...shots];
@@ -67,15 +96,25 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
       return copy;
     });
 
-  const removeShot = (sec: Section, id: string) => {
-    updateShots(sec, (shots) => shots.filter((s) => s.id !== id));
+  const removeShot = (tg: Target, id: string) => {
+    updateList(tg, (shots) => shots.filter((s) => s.id !== id));
     if (selected === id) setSelected(undefined);
+    if (target.parentId === id) setTarget({ sec: 'cycle' });
+  };
+
+  const addChoice = (parent: Shot) => {
+    const alt = parent.alternatives?.length ?? 0;
+    updateShot(parent.id, { alternatives: [...(parent.alternatives ?? []), { shots: [] }] });
+    setTarget({ sec: 'cycle', parentId: parent.id, alt });
+  };
+
+  const removeChoice = (parent: Shot, alt: number) => {
+    updateShot(parent.id, { alternatives: (parent.alternatives ?? []).filter((_, k) => k !== alt) });
+    setTarget({ sec: 'cycle' });
   };
 
   const onCourtClick = (p: Point) => {
-    if (!selected) return;
-    const sec: Section = routine.opening.some((s) => s.id === selected) ? 'opening' : 'cycle';
-    updateShot(sec, selected, { landingOverride: p });
+    if (selected) updateShot(selected, { landingOverride: p });
   };
 
   const doExport = async () => {
@@ -93,12 +132,103 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
   const firstPass = (id: string) => rally.shots.find((s) => s.shot.id === id);
   const hasShots = routine.opening.length + routine.cycle.length > 0;
 
+  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    fn();
+  };
+
+  const renderRow = (s: Shot, i: number, tg: Target, num: string, allowChoice: boolean) => {
+    const info = SHOTS[s.type];
+    const pass = firstPass(s.id);
+    const campPlayers = players[pass ? campOf(pass.hitter) : 'bas'];
+    const alts = s.alternatives ?? [];
+    return (
+      <li key={s.id} className="shot-item">
+        <div
+          className={`shot-row ${selected === s.id ? 'selected' : ''}`}
+          onClick={stop(() => {
+            setTarget(tg);
+            setSelected(s.id);
+            setView('plan');
+          })}
+        >
+          <span className="shot-num">{num}</span>
+          <span className="shot-dot" style={{ background: info.color }} />
+          <span className="shot-name">
+            {/* Pas de frappeur sur les variantes : elles sont jouées à une autre répétition, rôles inversés. */}
+            {pass && !tg.parentId && <span className="hitter">{pass.hitter} →</span>} {info.label}
+          </span>
+          {!isService(s.type) && (
+            <label className="cross" onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={s.cross} onChange={(e) => updateShot(s.id, { cross: e.target.checked })} />
+              {T.cross}
+            </label>
+          )}
+          {!tg.parentId && campPlayers.length === 2 && pass?.index !== 0 && (
+            <select
+              value={s.hitterOverride ?? ''}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => updateShot(s.id, { hitterOverride: (e.target.value || undefined) as PlayerId | undefined })}
+            >
+              <option value="">{T.auto}</option>
+              {campPlayers.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+          {s.landingOverride && (
+            <button className="btn tiny" onClick={stop(() => updateShot(s.id, { landingOverride: undefined }))}>
+              {T.resetLanding}
+            </button>
+          )}
+          {allowChoice && alts.length < MAX_ALTERNATIVES && (
+            <button className="btn tiny choice-btn" title={T.addChoiceTitle} onClick={stop(() => addChoice(s))}>
+              {T.addChoice}
+            </button>
+          )}
+          <span className="row-actions">
+            <button className="btn icon" title={T.moveUp} aria-label={T.moveUp} onClick={stop(() => move(tg, i, -1))}>↑</button>
+            <button className="btn icon" title={T.moveDown} aria-label={T.moveDown} onClick={stop(() => move(tg, i, 1))}>↓</button>
+            <button className="btn icon danger" title={T.remove} aria-label={T.remove} onClick={stop(() => removeShot(tg, s.id))}>✕</button>
+          </span>
+        </div>
+        {alts.map((b, k) => {
+          const altTarget: Target = { sec: 'cycle', parentId: s.id, alt: k };
+          return (
+            <div
+              key={k}
+              className={`choice-box ${sameTarget(target, altTarget) ? 'active' : ''}`}
+              onClick={stop(() => setTarget(altTarget))}
+            >
+              <div className="choice-title">
+                <strong>{T.choiceOr}</strong> <span className="muted small">({T.choiceHint})</span>
+                <button className="btn tiny danger" onClick={stop(() => removeChoice(s, k))}>
+                  {T.removeChoice}
+                </button>
+              </div>
+              {b.shots.length === 0 && <p className="muted small">{T.choiceEmpty}</p>}
+              <ol className="shot-list">
+                {b.shots.map((x, j) => renderRow(x, j, altTarget, `${num}.${j + 1}`, false))}
+              </ol>
+              {b.shots.length > 0 && b.shots.length % 2 === 0 && (
+                <p className="roles warn small">{T.choiceEven(b.shots.length)}</p>
+              )}
+            </div>
+          );
+        })}
+      </li>
+    );
+  };
+
   const renderSection = (sec: Section, label: string, hint: string, numberOffset: number) => {
     const shots = routine[sec];
+    const tg: Target = { sec };
     return (
       <div
-        className={`section ${section === sec ? 'active' : ''}`}
-        onClick={() => setSection(sec)}
+        className={`section ${sameTarget(target, tg) ? 'active' : ''}`}
+        onClick={() => setTarget(tg)}
         role="group"
         aria-label={label}
       >
@@ -107,76 +237,16 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
         </div>
         {shots.length === 0 && <p className="muted small">{T.emptySection}</p>}
         <ol className="shot-list">
-          {shots.map((s, i) => {
-            const info = SHOTS[s.type];
-            const pass = firstPass(s.id);
-            const hitterCamp = pass ? campOf(pass.hitter) : 'bas';
-            const campPlayers = players[hitterCamp];
-            return (
-              <li
-                key={s.id}
-                className={`shot-row ${selected === s.id ? 'selected' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSection(sec);
-                  setSelected(s.id);
-                  setView('plan');
-                }}
-              >
-                <span className="shot-num">{numberOffset + i + 1}</span>
-                <span className="shot-dot" style={{ background: info.color }} />
-                <span className="shot-name">
-                  {pass && <span className="hitter">{pass.hitter} →</span>} {info.label}
-                </span>
-                {!isService(s.type) && (
-                  <label className="cross" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={s.cross}
-                      onChange={(e) => updateShot(sec, s.id, { cross: e.target.checked })}
-                    />
-                    {T.cross}
-                  </label>
-                )}
-                {campPlayers.length === 2 && pass?.index !== 0 && (
-                  <select
-                    value={s.hitterOverride ?? ''}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) =>
-                      updateShot(sec, s.id, { hitterOverride: (e.target.value || undefined) as PlayerId | undefined })
-                    }
-                  >
-                    <option value="">{T.auto}</option>
-                    {campPlayers.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {s.landingOverride && (
-                  <button
-                    className="btn tiny"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateShot(sec, s.id, { landingOverride: undefined });
-                    }}
-                  >
-                    {T.resetLanding}
-                  </button>
-                )}
-                <span className="row-actions">
-                  <button className="btn icon" title={T.moveUp} aria-label={T.moveUp} onClick={(e) => { e.stopPropagation(); move(sec, i, -1); }}>↑</button>
-                  <button className="btn icon" title={T.moveDown} aria-label={T.moveDown} onClick={(e) => { e.stopPropagation(); move(sec, i, 1); }}>↓</button>
-                  <button className="btn icon danger" title={T.remove} aria-label={T.remove} onClick={(e) => { e.stopPropagation(); removeShot(sec, s.id); }}>✕</button>
-                </span>
-              </li>
-            );
-          })}
+          {shots.map((s, i) => renderRow(s, i, tg, String(numberOffset + i + 1), sec === 'cycle'))}
         </ol>
       </div>
     );
   };
+
+  const targetParent = target.parentId ? routine.cycle.find((s) => s.id === target.parentId) : undefined;
+  const paletteHint = targetParent
+    ? T.addToChoice(SHOTS[targetParent.type].label)
+    : T.addTo(target.sec === 'opening' ? T.opening : T.cycle);
 
   const n = routine.cycle.length;
 
@@ -213,7 +283,7 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
           </div>
         </div>
 
-        <p className="step-hint">{T.addTo(section === 'opening' ? T.opening : T.cycle)}</p>
+        <p className="step-hint">{paletteHint}</p>
         <div className="palette">
           {SHOT_ORDER.map((t) => (
             <button key={t} className="shot-btn" style={{ borderColor: SHOTS[t].color }} onClick={() => addShot(t)}>
@@ -271,9 +341,7 @@ export function Editor({ initial, onClose }: { initial: Routine; onClose: () => 
             </button>
           )}
           {!hasShots && <p className="muted small">{T.exportNeedsShots}</p>}
-          {exportState.kind === 'running' && (
-            <progress value={exportState.p} max={1} />
-          )}
+          {exportState.kind === 'running' && <progress value={exportState.p} max={1} />}
           {exportState.kind === 'done' && <p className="ok">{T.exportDone}</p>}
           {exportState.kind === 'error' && <p className="notice">{T.exportError} {exportState.msg}</p>}
         </div>

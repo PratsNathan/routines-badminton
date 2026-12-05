@@ -24,11 +24,31 @@ export interface ResolvedShot {
   rep: number;
   /** Position du coup dans sa section (0..n-1), utile pour l'éditeur. */
   sectionIndex: number;
+  /** Présent sur le premier coup de l'option jouée quand le coach a prévu un choix. */
+  choice?: Choice;
   hitter: PlayerId;
   from: Point;
   to: Point;
   t0: number;
   t1: number;
+}
+
+export interface Choice {
+  /** Nom du premier coup de chaque option (« Amorti », « Dégagé »…). */
+  labels: string[];
+  colors: string[];
+  /** Index de l'option jouée à cette répétition. */
+  chosen: number;
+  /** Nombre de coups de l'option jouée. */
+  length: number;
+}
+
+interface SeqItem {
+  shot: Shot;
+  section: 'opening' | 'cycle';
+  rep: number;
+  sectionIndex: number;
+  choice?: Choice;
 }
 
 export interface Segment {
@@ -63,17 +83,47 @@ export function computeReps(openingDur: number, cycleDur: number): number {
   return Math.max(1, Math.min(MAX_REPS, n));
 }
 
+/** Options d'un coup à choix : le coup principal, puis chaque variante (SPEC §5.7, C1–C4). */
+export function optionsOf(shot: Shot): Shot[][] {
+  const alts = (shot.alternatives ?? []).filter((b) => b.shots.length > 0).slice(0, MAX_ALTERNATIVES);
+  return [[shot], ...alts.map((b) => b.shots)];
+}
+export const MAX_ALTERNATIVES = 2;
+
+/** Option jouée à la répétition `rep` : on tourne entre les options (1ʳᵉ répétition = coup principal). */
+export const chosenOption = (optionCount: number, rep: number) => (rep - 1) % optionCount;
+
 export function buildRally(routine: Routine, repsOverride?: number): Rally {
   const players = playersOf(routine.format);
   const factor = SPEED_FACTOR[routine.settings.speed];
   const openingDur = routine.opening.reduce((a, s) => a + flightOf(s, factor), 0);
   const cycleDur = routine.cycle.reduce((a, s) => a + flightOf(s, factor), 0);
-  const reps = repsOverride ?? computeReps(openingDur, cycleDur);
+  // Avec des choix, il faut assez de répétitions pour montrer chaque option (3 au plus).
+  const maxOptions = Math.max(1, ...routine.cycle.map((s) => optionsOf(s).length));
+  const reps =
+    repsOverride ??
+    (routine.cycle.length ? Math.min(MAX_REPS, Math.max(computeReps(openingDur, cycleDur), maxOptions)) : 0);
 
-  const seq: { shot: Shot; section: 'opening' | 'cycle'; rep: number; sectionIndex: number }[] = [];
+  const seq: SeqItem[] = [];
   routine.opening.forEach((shot, i) => seq.push({ shot, section: 'opening', rep: 1, sectionIndex: i }));
   for (let r = 1; r <= reps; r++) {
-    routine.cycle.forEach((shot, i) => seq.push({ shot, section: 'cycle', rep: r, sectionIndex: i }));
+    routine.cycle.forEach((shot, i) => {
+      const options = optionsOf(shot);
+      if (options.length === 1) {
+        seq.push({ shot, section: 'cycle', rep: r, sectionIndex: i });
+        return;
+      }
+      const chosen = chosenOption(options.length, r);
+      const choice: Choice = {
+        labels: options.map((o) => SHOTS[o[0].type].label),
+        colors: options.map((o) => SHOTS[o[0].type].color),
+        chosen,
+        length: options[chosen].length,
+      };
+      options[chosen].forEach((s, k) =>
+        seq.push({ shot: s, section: 'cycle', rep: r, sectionIndex: i, choice: k === 0 ? choice : undefined }),
+      );
+    });
   }
 
   const firstIsService = seq.length > 0 && isService(seq[0].shot.type);

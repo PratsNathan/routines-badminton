@@ -195,11 +195,55 @@ function drawHeader(ctx: CanvasRenderingContext2D, title: string, rep: number, r
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   fitText(ctx, title || ' ', W - 100, 68);
-  ctx.fillText(title, W / 2, 100);
+  ctx.fillText(title, W / 2, 78);
   if (reps > 0) {
-    ctx.font = `600 40px ${FONT}`;
+    ctx.font = `600 38px ${FONT}`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(T.video.repetition(rep, reps), W / 2, 176);
+    ctx.fillText(T.video.repetition(rep, reps), W / 2, 142);
+  }
+  ctx.restore();
+}
+
+/** Bandeau « Au choix : Amorti OU Dégagé », l'option jouée en évidence (SPEC §5.7). */
+function drawChoice(ctx: CanvasRenderingContext2D, c: NonNullable<SceneState['choice']>) {
+  const parts: { text: string; color: string; alpha: number; underline?: boolean }[] = [
+    { text: T.video.choicePrefix, color: '#f8fafc', alpha: 1 },
+  ];
+  c.labels.forEach((l, i) => {
+    if (i > 0) parts.push({ text: T.video.choiceOr, color: '#94a3b8', alpha: 1 });
+    const on = i === c.chosen;
+    parts.push({ text: l, color: c.colors[i], alpha: on ? 1 : 0.45, underline: on });
+  });
+  let size = 42;
+  const measure = () => {
+    ctx.font = `800 ${size}px ${FONT}`;
+    return parts.reduce((a, p) => a + ctx.measureText(p.text).width, 0);
+  };
+  let total = measure();
+  while (total > W - 140 && size > 26) {
+    size -= 2;
+    total = measure();
+  }
+  const y = 204;
+  ctx.save();
+  ctx.globalAlpha = c.alpha;
+  ctx.fillStyle = 'rgba(30,41,59,0.95)';
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - total / 2 - 30, y - size * 0.8, total + 60, size * 1.6, size * 0.8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  let x = W / 2 - total / 2;
+  for (const p of parts) {
+    const w = ctx.measureText(p.text).width;
+    ctx.globalAlpha = c.alpha * p.alpha;
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, x, y + 2);
+    if (p.underline) ctx.fillRect(x, y + size * 0.55, w, 5);
+    x += w;
   }
   ctx.restore();
 }
@@ -262,7 +306,9 @@ function drawLegend(ctx: CanvasRenderingContext2D, types: ShotType[]) {
   ctx.restore();
 }
 
-const usedTypes = (r: Routine) => [...r.opening, ...r.cycle].map((s) => s.type);
+/** Tous les coups de la routine, variantes comprises (pour la légende). */
+const usedTypes = (r: Routine) =>
+  [...r.opening, ...r.cycle].flatMap((s) => [s.type, ...(s.alternatives ?? []).flatMap((b) => b.shots.map((x) => x.type))]);
 
 /** Image de la vidéo à l'instant t. */
 export function renderFrame(ctx: CanvasRenderingContext2D, routine: Routine, rally: Rally, t: number) {
@@ -275,6 +321,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, routine: Routine, ral
   scene.players.forEach((p) => drawPlayer(ctx, p.id, p.camp, p.pos, routine.settings.playerStyle));
   if (scene.shuttle) drawShuttle(ctx, scene.shuttle.pos, scene.shuttle.height);
   scene.labels.forEach((l) => drawLabel(ctx, l));
+  if (scene.choice) drawChoice(ctx, scene.choice);
   drawLegend(ctx, usedTypes(routine));
 }
 
@@ -285,9 +332,11 @@ export function renderFrame(ctx: CanvasRenderingContext2D, routine: Routine, ral
 export function renderPlan(ctx: CanvasRenderingContext2D, routine: Routine, rally: Rally, selectedShotId?: string) {
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, W, H);
-  drawHeader(ctx, routine.title, 1, 0);
+  // Si le coup sélectionné appartient à une variante, on montre la répétition où elle est jouée.
+  const rep = rally.shots.find((s) => s.shot.id === selectedShotId)?.rep ?? 1;
+  drawHeader(ctx, routine.title, rep, rep > 1 ? rally.reps : 0);
   drawCourt(ctx);
-  const shots = rally.shots.filter((s) => s.rep === 1);
+  const shots = rally.shots.filter((s) => s.rep === rep && (rep === 1 || s.section === 'cycle'));
   const hasSel = shots.some((s) => s.shot.id === selectedShotId);
   shots.forEach((s) => {
     const info = SHOTS[s.shot.type];
@@ -306,10 +355,12 @@ export function renderPlan(ctx: CanvasRenderingContext2D, routine: Routine, rall
       sel ? 16 : 10,
     );
   });
-  Object.entries(rally.initial).forEach(([id, pos]) => {
-    const pid = id as PlayerId;
-    drawPlayer(ctx, pid, pid === 'A' || pid === 'C' ? 'bas' : 'haut', pos, routine.settings.playerStyle);
-  });
+  if (rep === 1) {
+    Object.entries(rally.initial).forEach(([id, pos]) => {
+      const pid = id as PlayerId;
+      drawPlayer(ctx, pid, pid === 'A' || pid === 'C' ? 'bas' : 'haut', pos, routine.settings.playerStyle);
+    });
+  }
   // Numéros des coups, au milieu des trajectoires.
   shots.forEach((s, i) => {
     const sel = s.shot.id === selectedShotId;

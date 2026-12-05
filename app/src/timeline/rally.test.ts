@@ -86,6 +86,48 @@ describe('joueur qui commence', () => {
   });
 });
 
+describe('coups à choix (R-2)', () => {
+  // R-2 : à la place de l'amorti, le joueur peut dégager ; l'autre redégage, puis il amortit.
+  const r1 = exampleR1();
+  const r2 = {
+    ...r1,
+    cycle: r1.cycle.map((s) =>
+      s.type === 'amorti'
+        ? { ...s, alternatives: [{ shots: ['degage', 'degage', 'amorti'].map((t) => makeShot(t as 'degage')) }] }
+        : s,
+    ),
+  };
+  const rally = buildRally(r2);
+  const seq = (rep: number) => rally.shots.filter((s) => s.section === 'cycle' && s.rep === rep).map((s) => s.shot.type);
+
+  it('répétition 1 : coup principal ; répétition 2 : la variante, puis la suite reprend', () => {
+    expect(rally.reps).toBe(3);
+    expect(seq(1)).toEqual(['degage', 'degage', 'amorti', 'contre_amorti', 'lob']);
+    expect(seq(2)).toEqual(['degage', 'degage', 'degage', 'degage', 'amorti', 'contre_amorti', 'lob']);
+    expect(seq(3)).toEqual(seq(1));
+  });
+
+  it('une variante impaire garde le bon joueur pour la suite', () => {
+    const contre = rally.shots.filter((s) => s.shot.type === 'contre_amorti');
+    const amorti = rally.shots.filter((s) => s.shot.type === 'amorti');
+    contre.forEach((c, i) => expect(c.hitter).not.toBe(amorti[i].hitter));
+  });
+
+  it('le bandeau « Au choix » apparaît pendant l’option jouée', () => {
+    const choiceShot = rally.shots.find((s) => s.choice && s.rep === 2)!;
+    expect(choiceShot.choice!.labels).toEqual(['Amorti', 'Dégagé']);
+    expect(choiceShot.choice!.chosen).toBe(1);
+    const scene = sceneAt(rally, choiceShot.t0 + 0.1);
+    expect(scene.choice?.chosen).toBe(1);
+    expect(sceneAt(rally, rally.shots[1].t0 + 0.1).choice).toBeNull();
+  });
+
+  it('assez de répétitions pour montrer chaque option, même avec un cycle long', () => {
+    const long = { ...r2, cycle: [...r2.cycle, ...Array.from({ length: 30 }, () => makeShot('degage'))] };
+    expect(buildRally(long).reps).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('répétitions', () => {
   it('1 à 3 répétitions selon la longueur du cycle', () => {
     expect(computeReps(2, 9)).toBe(3);

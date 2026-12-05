@@ -5,6 +5,7 @@ import type { Rally } from './rally';
 
 export const TRAIL_FADE = 2.4; // s : la trace s'estompe sur environ deux coups
 export const LABEL_DURATION = 1.1; // s : le nom du coup reste affiché brièvement
+export const CHOICE_LEAD = 0.8; // s : le bandeau « Au choix » apparaît avant le coup
 
 export interface Trail {
   from: Point;
@@ -22,6 +23,8 @@ export interface SceneState {
   shuttle: { pos: Point; height: number } | null;
   trails: Trail[];
   labels: { text: string; color: string; pos: Point; alpha: number }[];
+  /** Bandeau « Au choix : … » pendant qu'une option est jouée. */
+  choice: { labels: string[]; colors: string[]; chosen: number; alpha: number } | null;
   rep: number;
   reps: number;
 }
@@ -103,6 +106,20 @@ export function sceneAt(rally: Rally, t: number): SceneState {
     }
   }
 
+  // Le bandeau apparaît un peu avant le coup à choix et reste jusqu'à la fin de l'option jouée.
+  let choice: SceneState['choice'] = null;
+  for (const s of rally.shots) {
+    if (!s.choice) continue;
+    const last = rally.shots[s.index + s.choice.length - 1] ?? s;
+    const start = s.t0 - CHOICE_LEAD;
+    const end = last.t1 + 0.6;
+    if (t >= start && t <= end) {
+      const alpha = Math.min(clamp01((t - start) / 0.25), clamp01((end - t) / 0.3));
+      choice = { labels: s.choice.labels, colors: s.choice.colors, chosen: s.choice.chosen, alpha };
+      break;
+    }
+  }
+
   const first = rally.shots[0];
   const last = rally.shots[rally.shots.length - 1];
   if (!shuttle && first) {
@@ -110,5 +127,5 @@ export function sceneAt(rally: Rally, t: number): SceneState {
     else if (last && t >= last.t1) shuttle = { pos: last.to, height: 0 };
   }
 
-  return { players, shuttle, trails, labels, rep, reps: rally.reps };
+  return { players, shuttle, trails, labels, choice, rep, reps: rally.reps };
 }

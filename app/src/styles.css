@@ -118,6 +118,15 @@ input, select {
   background: var(--panel-2); border: 1px solid transparent; border-radius: 8px; padding: 0.35rem 0.5rem;
 }
 .shot-row.selected { border-color: var(--muted); }
+.shot-item { list-style: none; display: flex; flex-direction: column; gap: 0.3rem; }
+.choice-btn { color: #fde68a; border-color: #a16207; }
+.choice-box {
+  margin-left: 2.2rem; padding: 0.4rem 0.6rem; border: 2px dashed var(--border); border-radius: 10px;
+  background: rgba(250, 204, 21, 0.04);
+}
+.choice-box.active { border-color: #facc15; }
+.choice-title { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+.choice-title .btn { margin-left: auto; }
 .shot-num { color: var(--muted); width: 1.6rem; text-align: right; font-variant-numeric: tabular-nums; }
 .shot-name { flex: 1; font-weight: 600; min-width: 120px; }
 .hitter { color: var(--muted); font-weight: 500; }
